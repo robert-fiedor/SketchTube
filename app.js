@@ -2,16 +2,15 @@
   "use strict";
 
   const STORAGE_KEYS = {
-    lastVideoId: "jazz-bookmark:lastVideoId",
-    bookmarks: "jazz-bookmark:bookmarks",
-    positions: "jazz-bookmark:lastPositionByVideo",
-    history: "jazz-bookmark:videoHistory"
+    lastVideoId: "sketchtube:lastVideoId",
+    positions: "sketchtube:lastPositionByVideo",
+    history: "sketchtube:videoHistory"
   };
+
   let player = null;
   let playerReady = false;
   let currentVideoId = null;
   let loadedVideoId = null;
-  let bookmarks = [];
   let positionsByVideo = {};
   let videoHistory = [];
   let storageAvailable = true;
@@ -32,7 +31,6 @@
   function init() {
     cacheElements();
     storageAvailable = checkStorage();
-    bookmarks = loadBookmarks();
     positionsByVideo = loadPositions();
     videoHistory = loadVideoHistory();
     currentVideoId = getStoredValue(STORAGE_KEYS.lastVideoId) || null;
@@ -41,13 +39,12 @@
     if (currentVideoId) {
       elements.videoInput.value = currentVideoId;
     }
-    renderBookmarks();
     renderVideoHistory();
     updateVideoTitle();
     loadYouTubeApi();
 
     if (!storageAvailable) {
-      showStatus("Bookmarks may not persist in this browser.");
+      showStatus("History may not persist in this browser.");
     }
 
     setInterval(updateCurrentTime, 750);
@@ -58,12 +55,8 @@
     elements.videoInput = document.getElementById("video-input");
     elements.loadVideo = document.getElementById("load-video");
     elements.playPause = document.getElementById("play-pause");
-    elements.back30 = document.getElementById("back-30");
     elements.back10 = document.getElementById("back-10");
     elements.forward10 = document.getElementById("forward-10");
-    elements.forward30 = document.getElementById("forward-30");
-    elements.addBookmark = document.getElementById("add-bookmark");
-    elements.bookmarkList = document.getElementById("bookmark-list");
     elements.lastPlayedTab = document.getElementById("last-played-tab");
     elements.historyTab = document.getElementById("history-tab");
     elements.lastPlayedPanel = document.getElementById("last-played-panel");
@@ -86,19 +79,12 @@
       }
     });
     elements.playPause.addEventListener("click", playPause);
-    elements.back30.addEventListener("click", function () {
-      seekBy(-30);
-    });
     elements.back10.addEventListener("click", function () {
       seekBy(-10);
     });
     elements.forward10.addEventListener("click", function () {
       seekBy(10);
     });
-    elements.forward30.addEventListener("click", function () {
-      seekBy(30);
-    });
-    elements.addBookmark.addEventListener("click", addBookmark);
     elements.lastPlayedTab.addEventListener("click", function () {
       setActiveTab("last");
     });
@@ -141,10 +127,14 @@
   function loadVideoFromInput() {
     const videoInfo = extractVideoInfo(elements.videoInput.value);
     if (!videoInfo.videoId) {
-      showStatus("Could not find a YouTube video ID. Paste a YouTube URL or video ID.");
+      showStatus("Paste a YouTube Shorts URL or 11-character video ID.");
       return;
     }
     loadVideo(videoInfo.videoId, videoInfo.startSeconds, true);
+
+    if (!videoInfo.looksLikeShort) {
+      showStatus("Loaded. For best results, save Shorts links from /shorts/ URLs.");
+    }
   }
 
   function loadVideo(videoId, startSeconds, shouldPlay) {
@@ -158,7 +148,6 @@
     positionsByVideo[videoId] = safeStart;
     setStoredJson(STORAGE_KEYS.positions, positionsByVideo);
     upsertVideoHistory(videoId, getStoredVideoTitle(videoId), safeStart);
-    renderBookmarks();
     renderVideoHistory();
     updateVideoTitle();
     showStatus("");
@@ -174,11 +163,13 @@
     const value = String(input || "").trim();
     const info = {
       videoId: null,
-      startSeconds: 0
+      startSeconds: 0,
+      looksLikeShort: false
     };
 
     if (/^[a-zA-Z0-9_-]{11}$/.test(value)) {
       info.videoId = value;
+      info.looksLikeShort = true;
       return info;
     }
 
@@ -186,10 +177,14 @@
       const url = new URL(value);
       if (url.hostname.includes("youtu.be")) {
         info.videoId = cleanVideoId(url.pathname.slice(1));
+      } else if (url.pathname.includes("/shorts/")) {
+        const shortMatch = url.pathname.match(/\/shorts\/([a-zA-Z0-9_-]{11})/);
+        info.videoId = shortMatch ? shortMatch[1] : null;
+        info.looksLikeShort = true;
       } else if (url.searchParams.has("v")) {
         info.videoId = cleanVideoId(url.searchParams.get("v"));
       } else {
-        const pathMatch = url.pathname.match(/\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})/);
+        const pathMatch = url.pathname.match(/\/(?:embed|live|v)\/([a-zA-Z0-9_-]{11})/);
         if (pathMatch) {
           info.videoId = pathMatch[1];
         }
@@ -250,7 +245,7 @@
 
   function playPause() {
     if (!currentVideoId) {
-      showStatus("Load a video first.");
+      showStatus("Load a short first.");
       return;
     }
 
@@ -285,7 +280,7 @@
 
   function seekBy(seconds) {
     if (!currentVideoId) {
-      showStatus("Load a video first.");
+      showStatus("Load a short first.");
       return;
     }
 
@@ -304,143 +299,6 @@
     player.seekTo(nextTime, true);
     postPlayerCommand("seekTo", [nextTime, true]);
     updateCurrentTime();
-  }
-
-  function addBookmark() {
-    if (!currentVideoId) {
-      showStatus("Load a video first.");
-      return;
-    }
-    if (!ensurePlayerMethodReady("getCurrentTime")) {
-      return;
-    }
-
-    const timeSeconds = Math.floor(getReliableCurrentTime());
-    const formattedTime = formatTime(timeSeconds);
-    const bookmark = {
-      id: "bookmark_" + Date.now(),
-      videoId: currentVideoId,
-      timeSeconds: timeSeconds,
-      label: "Bookmark at " + formattedTime,
-      createdAt: new Date().toISOString()
-    };
-
-    bookmarks.push(bookmark);
-    saveBookmarks();
-    renderBookmarks();
-    showStatus("");
-  }
-
-  function deleteBookmark(bookmarkId) {
-    bookmarks = bookmarks.filter(function (bookmark) {
-      return bookmark.id !== bookmarkId;
-    });
-    saveBookmarks();
-    renderBookmarks();
-  }
-
-  function jumpToBookmark(bookmarkId) {
-    const bookmark = bookmarks.find(function (item) {
-      return item.id === bookmarkId;
-    });
-    if (!bookmark) {
-      return;
-    }
-
-    if (bookmark.videoId !== currentVideoId) {
-      loadVideo(bookmark.videoId, bookmark.timeSeconds, true);
-      pendingSeekSeconds = bookmark.timeSeconds;
-      return;
-    }
-
-    if (!ensurePlayerMethodReady("seekTo") || !ensurePlayerMethodReady("playVideo")) {
-      pendingSeekSeconds = bookmark.timeSeconds;
-      return;
-    }
-
-    player.seekTo(bookmark.timeSeconds, true);
-    player.playVideo();
-    updateCurrentTime();
-  }
-
-  function saveBookmarks() {
-    setStoredJson(STORAGE_KEYS.bookmarks, bookmarks);
-  }
-
-  function loadBookmarks() {
-    const saved = getStoredJson(STORAGE_KEYS.bookmarks, []);
-    if (!Array.isArray(saved)) {
-      return [];
-    }
-    return saved
-      .slice()
-      .sort(function (a, b) {
-        return getBookmarkCreatedAtMs(b) - getBookmarkCreatedAtMs(a);
-      });
-  }
-
-  function getBookmarkCreatedAtMs(bookmark) {
-    const created = Date.parse(bookmark && bookmark.createdAt);
-    if (Number.isFinite(created)) {
-      return created;
-    }
-    const idTime = Number(String(bookmark && bookmark.id || "").replace("bookmark_", ""));
-    return Number.isFinite(idTime) ? idTime : 0;
-  }
-
-  function renderBookmarks() {
-    const visibleBookmarks = bookmarks
-      .filter(function (bookmark) {
-        return currentVideoId ? bookmark.videoId === currentVideoId : false;
-      })
-      .sort(function (a, b) {
-        return getBookmarkCreatedAtMs(b) - getBookmarkCreatedAtMs(a);
-      });
-
-    elements.bookmarkList.innerHTML = "";
-    visibleBookmarks.forEach(function (bookmark) {
-      const item = document.createElement("li");
-      item.className = "bookmark-item";
-
-      const jumpButton = document.createElement("button");
-      jumpButton.type = "button";
-      jumpButton.className = "bookmark-jump";
-      jumpButton.addEventListener("click", function () {
-        jumpToBookmark(bookmark.id);
-      });
-
-      const time = document.createElement("span");
-      time.className = "bookmark-time";
-      time.textContent = formatTime(bookmark.timeSeconds);
-
-      const label = document.createElement("span");
-      label.className = "bookmark-label";
-      label.textContent = bookmark.label;
-
-      jumpButton.append(time, label);
-
-      const actions = document.createElement("div");
-      actions.className = "bookmark-actions";
-
-      const goButton = document.createElement("button");
-      goButton.type = "button";
-      goButton.textContent = "Jump to";
-      goButton.addEventListener("click", function () {
-        jumpToBookmark(bookmark.id);
-      });
-
-      const deleteButton = document.createElement("button");
-      deleteButton.type = "button";
-      deleteButton.className = "danger";
-      deleteButton.textContent = "Delete";
-      deleteButton.addEventListener("click", function () {
-        deleteBookmark(bookmark.id);
-      });
-
-      actions.append(goButton, deleteButton);
-      item.append(jumpButton, actions);
-      elements.bookmarkList.appendChild(item);
-    });
   }
 
   function formatTime(seconds) {
@@ -510,7 +368,7 @@
     }
 
     loadPlayerVideoAt(videoId, startSeconds, shouldPlay);
-    if (!shouldPlay) {
+    if (!shouldPlay && canUsePlayerMethod("pauseVideo")) {
       player.pauseVideo();
     }
   }
@@ -595,7 +453,7 @@
 
   function loadVideoHistory() {
     const saved = getStoredJson(STORAGE_KEYS.history, []);
-    return Array.isArray(saved) ? saved.filter(isValidHistoryItem) : [];
+    return Array.isArray(saved) ? saved.filter(isValidHistoryItem).map(normalizeHistoryItem) : [];
   }
 
   function saveVideoHistory() {
@@ -632,11 +490,13 @@
       });
     }
 
-    videoHistory.sort(function (a, b) {
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
+    videoHistory.sort(sortByUpdatedAt);
     saveVideoHistory();
     renderVideoHistory();
+  }
+
+  function sortByUpdatedAt(a, b) {
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
   }
 
   function getStoredVideoTitle(videoId) {
@@ -727,13 +587,9 @@
       return item.videoId !== videoId;
     });
     delete positionsByVideo[videoId];
-    bookmarks = bookmarks.filter(function (bookmark) {
-      return bookmark.videoId !== videoId;
-    });
 
     saveVideoHistory();
     setStoredJson(STORAGE_KEYS.positions, positionsByVideo);
-    saveBookmarks();
 
     if (currentVideoId === videoId) {
       currentVideoId = null;
@@ -753,7 +609,6 @@
       }
     }
 
-    renderBookmarks();
     renderVideoHistory();
     updateVideoTitle();
     showStatus("");
@@ -786,7 +641,7 @@
   }
 
   function updateVideoTitle() {
-    elements.currentVideoTitle.textContent = currentVideoId ? getStoredVideoTitle(currentVideoId) : "No video loaded";
+    elements.currentVideoTitle.textContent = currentVideoId ? getStoredVideoTitle(currentVideoId) : "No short loaded";
   }
 
   function updatePlayPauseLabel(playerState) {
@@ -836,12 +691,11 @@
 
   function buildStatePackage() {
     return {
-      app: "Jazz Book",
+      app: "SketchTube",
       schemaVersion: 1,
       exportedAt: new Date().toISOString(),
       state: {
         lastVideoId: currentVideoId || getStoredValue(STORAGE_KEYS.lastVideoId) || null,
-        bookmarks: bookmarks.slice(),
         positionsByVideo: Object.assign({}, positionsByVideo),
         videoHistory: videoHistory.slice()
       }
@@ -854,7 +708,7 @@
       await writeClipboardText(payload);
       showStatus("State copied.");
     } catch (error) {
-      window.prompt("Copy this Jazz Book state:", payload);
+      window.prompt("Copy this SketchTube state:", payload);
       showStatus("Copy the state text from the prompt.");
     }
   }
@@ -862,18 +716,18 @@
   async function shareState() {
     const payload = JSON.stringify(buildStatePackage(), null, 2);
     const shareData = {
-      title: "Jazz Book State",
+      title: "SketchTube State",
       text: payload
     };
 
     try {
       if (window.File && navigator.canShare) {
-        const file = new File([payload], "jazz-book-state.json", {
+        const file = new File([payload], "sketchtube-state.json", {
           type: "application/json"
         });
         const fileShareData = {
-          title: "Jazz Book State",
-          text: "Jazz Book state export",
+          title: "SketchTube State",
+          text: "SketchTube state export",
           files: [file]
         };
         if (navigator.canShare(fileShareData)) {
@@ -901,20 +755,19 @@
     try {
       rawState = await readClipboardText();
     } catch (error) {
-      rawState = window.prompt("Paste Jazz Book state here:") || "";
+      rawState = window.prompt("Paste SketchTube state here:") || "";
     }
 
     const importedState = parseImportedState(rawState);
     if (!importedState) {
-      showStatus("Could not read Jazz Book state.");
+      showStatus("Could not read SketchTube state.");
       return;
     }
 
     const result = mergeImportedState(importedState);
-    renderBookmarks();
     renderVideoHistory();
     updateVideoTitle();
-    showStatus("Merged " + result.videosAdded + " videos and " + result.bookmarksAdded + " bookmarks.");
+    showStatus("Merged " + result.videosAdded + " shorts.");
   }
 
   async function writeClipboardText(text) {
@@ -954,21 +807,17 @@
     const importedHistory = Array.isArray(source.videoHistory)
       ? source.videoHistory.filter(isValidHistoryItem).map(normalizeHistoryItem)
       : [];
-    const importedBookmarks = Array.isArray(source.bookmarks)
-      ? source.bookmarks.map(normalizeBookmark).filter(Boolean)
-      : [];
     const importedPositions = normalizePositions(source.positionsByVideo || source.positions || {});
     const importedLastVideoId = typeof source.lastVideoId === "string" && source.lastVideoId.length === 11
       ? source.lastVideoId
       : null;
 
-    if (!importedHistory.length && !importedBookmarks.length && !Object.keys(importedPositions).length && !importedLastVideoId) {
+    if (!importedHistory.length && !Object.keys(importedPositions).length && !importedLastVideoId) {
       return null;
     }
 
     return {
       lastVideoId: importedLastVideoId,
-      bookmarks: importedBookmarks,
       positionsByVideo: importedPositions,
       videoHistory: importedHistory
     };
@@ -982,22 +831,6 @@
       lastPosition: Math.max(0, Math.floor(Number(item.lastPosition) || 0)),
       createdAt: isIsoDate(item.createdAt) ? item.createdAt : now,
       updatedAt: isIsoDate(item.updatedAt) ? item.updatedAt : now
-    };
-  }
-
-  function normalizeBookmark(bookmark) {
-    if (!bookmark || typeof bookmark.videoId !== "string" || bookmark.videoId.length !== 11) {
-      return null;
-    }
-
-    const timeSeconds = Math.max(0, Math.floor(Number(bookmark.timeSeconds) || 0));
-    const createdAt = isIsoDate(bookmark.createdAt) ? bookmark.createdAt : new Date().toISOString();
-    return {
-      id: typeof bookmark.id === "string" && bookmark.id ? bookmark.id : "bookmark_" + Date.now(),
-      videoId: bookmark.videoId,
-      timeSeconds: timeSeconds,
-      label: bookmark.label || "Bookmark at " + formatTime(timeSeconds),
-      createdAt: createdAt
     };
   }
 
@@ -1019,12 +852,7 @@
     const existingHistoryIds = new Set(videoHistory.map(function (item) {
       return item.videoId;
     }));
-    const existingBookmarkSignatures = new Set(bookmarks.map(getBookmarkSignature));
-    const existingBookmarkIds = new Set(bookmarks.map(function (bookmark) {
-      return bookmark.id;
-    }));
     let videosAdded = 0;
-    let bookmarksAdded = 0;
 
     importedState.videoHistory.forEach(function (item) {
       if (!existingHistoryIds.has(item.videoId)) {
@@ -1040,55 +868,19 @@
       }
     });
 
-    importedState.bookmarks.forEach(function (bookmark) {
-      const signature = getBookmarkSignature(bookmark);
-      if (existingBookmarkSignatures.has(signature)) {
-        return;
-      }
-
-      const nextBookmark = Object.assign({}, bookmark);
-      if (existingBookmarkIds.has(nextBookmark.id)) {
-        nextBookmark.id = createImportedBookmarkId(existingBookmarkIds);
-      }
-      bookmarks.push(nextBookmark);
-      existingBookmarkSignatures.add(signature);
-      existingBookmarkIds.add(nextBookmark.id);
-      bookmarksAdded += 1;
-    });
-
     if (!currentVideoId && importedState.lastVideoId) {
       currentVideoId = importedState.lastVideoId;
       setStoredValue(STORAGE_KEYS.lastVideoId, currentVideoId);
       elements.videoInput.value = currentVideoId;
     }
 
-    videoHistory.sort(function (a, b) {
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
-    bookmarks.sort(function (a, b) {
-      return getBookmarkCreatedAtMs(b) - getBookmarkCreatedAtMs(a);
-    });
-
+    videoHistory.sort(sortByUpdatedAt);
     saveVideoHistory();
     setStoredJson(STORAGE_KEYS.positions, positionsByVideo);
-    saveBookmarks();
 
     return {
-      videosAdded: videosAdded,
-      bookmarksAdded: bookmarksAdded
+      videosAdded: videosAdded
     };
-  }
-
-  function getBookmarkSignature(bookmark) {
-    return [bookmark.videoId, Math.floor(Number(bookmark.timeSeconds) || 0), bookmark.label || ""].join("|");
-  }
-
-  function createImportedBookmarkId(existingIds) {
-    let id = "bookmark_imported_" + Date.now();
-    while (existingIds.has(id)) {
-      id = "bookmark_imported_" + Date.now() + "_" + Math.floor(Math.random() * 1000000);
-    }
-    return id;
   }
 
   function postPlayerCommand(func, args) {
@@ -1110,7 +902,7 @@
 
   function checkStorage() {
     try {
-      const testKey = "jazz-bookmark:storage-test";
+      const testKey = "sketchtube:storage-test";
       window.localStorage.setItem(testKey, "1");
       window.localStorage.removeItem(testKey);
       return true;
@@ -1138,7 +930,7 @@
       window.localStorage.setItem(key, value);
     } catch (error) {
       storageAvailable = false;
-      showStatus("Bookmarks may not persist in this browser.");
+      showStatus("History may not persist in this browser.");
     }
   }
 
@@ -1150,7 +942,7 @@
       window.localStorage.removeItem(key);
     } catch (error) {
       storageAvailable = false;
-      showStatus("Bookmarks may not persist in this browser.");
+      showStatus("History may not persist in this browser.");
     }
   }
 

@@ -3,30 +3,33 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#f6f8fb">
-    <title>Jazz Book</title>
-    <link rel="stylesheet" href="styles.css?v=20260627-state-transfer">
+    <meta name="theme-color" content="#fff3df">
+    <title>SketchTube</title>
+    <link rel="stylesheet" href="styles.css?v=20260627113000">
   </head>
   <body>
     <main class="app-shell">
       <header class="app-header">
         <div class="title-row">
-          <h1>Jazz Book</h1>
+          <div>
+            <h1>SketchTube</h1>
+            <p class="app-kicker">Sketch Audio shorts library</p>
+          </div>
           <div class="state-actions" aria-label="State transfer">
             <button id="copy-state" type="button">Copy</button>
             <button id="share-state" type="button">Share</button>
             <button id="paste-state" type="button">Paste</button>
           </div>
         </div>
-        <p id="current-video-title" class="video-title">No video loaded</p>
+        <p id="current-video-title" class="video-title">No short loaded</p>
       </header>
 
       <section class="panel video-loader" aria-labelledby="video-loader-title">
-        <h2 id="video-loader-title">Load a YouTube video</h2>
-        <label for="video-input">YouTube URL or Video ID</label>
+        <h2 id="video-loader-title">Load a YouTube Short</h2>
+        <label for="video-input">YouTube Shorts URL or Video ID</label>
         <div class="load-row">
-          <input id="video-input" type="text" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=VIDEO_ID">
-          <button id="load-video" type="button">Load Video</button>
+          <input id="video-input" type="text" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/shorts/VIDEO_ID">
+          <button id="load-video" type="button">Load Short</button>
         </div>
         <p id="status-message" class="status" role="status" aria-live="polite"></p>
       </section>
@@ -47,30 +50,23 @@
       <section class="panel controls-panel" aria-labelledby="controls-title">
         <h2 id="controls-title">Controls</h2>
         <div class="skip-grid" aria-label="Playback controls">
-          <button id="forward-30" type="button">Forward 30 seconds</button>
-          <button id="forward-10" type="button">Forward 10 seconds</button>
-          <button id="play-pause" class="primary-action" type="button">Play/Pause</button>
           <button id="back-10" type="button">Back 10 seconds</button>
-          <button id="back-30" type="button">Back 30 seconds</button>
+          <button id="play-pause" class="primary-action" type="button">Play/Pause</button>
+          <button id="forward-10" type="button">Forward 10 seconds</button>
         </div>
         <p class="time-readout">Current Time: <span id="current-time">00:00</span></p>
       </section>
 
-      <section class="panel bookmarks-panel" aria-labelledby="bookmarks-title">
-        <div class="bookmark-header">
-          <h2 id="bookmarks-title">Bookmarks</h2>
-          <button id="add-bookmark" type="button">Add Bookmark</button>
-        </div>
-        <ul id="bookmark-list" class="bookmark-list" aria-label="Bookmarks"></ul>
-      </section>
-
-      <section class="player-section" aria-label="YouTube Player">
-        <div class="youtube-frame">
-          <div id="player-container"></div>
+      <section class="player-section" aria-label="YouTube Shorts Player">
+        <div class="phone-frame">
+          <div class="phone-speaker" aria-hidden="true"></div>
+          <div class="youtube-frame">
+            <div id="player-container"></div>
+          </div>
         </div>
       </section>
     </main>
 
-    <script src="app.js?v=20260627-state-transfer"></script>
+    <script src="app.js?v=20260627113000"></script>
   </body>
 </html>
